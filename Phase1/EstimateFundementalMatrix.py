@@ -1,0 +1,19 @@
+import numpy as np
+
+def estimate_F(matches):
+    A = []
+    for m in matches:
+        x, y = m.src_point
+        x_p, y_p = m.dst_point
+
+        row = [x*x_p, x*y_p, x, y*x_p, y*y_p, y, x_p, y_p, 1]
+        A.append(row)
+    A = np.array(A)
+    _, _, Vt = np.linalg.svd(A)
+    F = np.reshape(Vt[-1], (3, 3))
+
+    U, S, Vt = np.linalg.svd(F)
+    S[-1] = 0
+    F = U @ np.diag(S) @ Vt
+
+    return F
