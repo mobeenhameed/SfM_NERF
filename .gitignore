@@ -1,4 +1,4 @@
 *.pdf
 !Phase1/Data/*.png
 *.png
-*/__pycache__
+*/__pycache__/
