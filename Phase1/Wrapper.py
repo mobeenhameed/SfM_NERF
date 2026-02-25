@@ -29,7 +29,7 @@ def main():
     img2 = cv2.imread(image_paths[1])
     
 
-    cv2.imwrite('matches.png', draw_matches(img1, img2, p))
+    cv2.imwrite('matches.png', draw_matches(img1, img2, matches[0][1]))
     cv2.imwrite('ransac.png', draw_matches(img1, img2, p, outliers=o))
     
 
