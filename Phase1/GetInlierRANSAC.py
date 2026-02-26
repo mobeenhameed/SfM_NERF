@@ -4,18 +4,26 @@ from EstimateFundementalMatrix import estimate_F
 
 
 def ransac(matches, m=100, e=0.1):
-    s_in = []
-    n = 0
+    best_inliers = []
+    best_count = 0
+
+    if len(matches) < 8:
+        return best_inliers
 
     for _ in range(m):
         corr = np.array(matches)[np.random.choice(len(matches), 8, replace=False)]
         F = estimate_F(corr)
-        s = []
-        for j in matches:
-            if np.abs(np.append(j.src_point, 1).T @ F @ np.append(j.dst_point, 1)) < e:
-                s.append(j)
-        if n < len(s):
-            n = len(s)
-            s_in = s
-    
-    return s_in
+        inliers = []
+
+        for match in matches:
+            x1 = np.append(match.src_point, 1.0)
+            x2 = np.append(match.dst_point, 1.0)
+            error = np.abs(x2.T @ F @ x1)
+            if error < e:
+                inliers.append(match)
+
+        if best_count < len(inliers):
+            best_count = len(inliers)
+            best_inliers = inliers
+
+    return best_inliers
