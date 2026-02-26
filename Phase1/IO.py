@@ -28,6 +28,15 @@ def read_matching(matchfile, num_images):
                 i += 3
     return matches
 
+def read_K(calibration_file):
+    K = []
+    with open(calibration_file) as f:
+        for l in f.readlines():
+            K.append(l.split(' '))
+
+    return np.float32(K)
+
+
 def draw_matches_internal(out, pts, xshift, color):
         for p in pts:
             (x1, y1), (x2, y2) = np.int32((p.src_point, p.dst_point))

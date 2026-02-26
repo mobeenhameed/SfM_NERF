@@ -2,8 +2,11 @@ import os
 import glob
 import numpy as np
 import cv2
-from IO import read_matching, draw_matches 
+from IO import read_matching, draw_matches, read_K
 from GetInlierRANSAC import ransac
+from EstimateFundementalMatrix import estimate_F
+from EssentialMatrixFromFundamentalMatrix import estimate_E
+from ExtractCameraPose import extract_camera_pose
             
 def main():
     data_dir  = 'Phase1/Data/'
@@ -19,15 +22,23 @@ def main():
 
     # TESTING ------------------------------------------------------------------
     m = matches[0][1]
-    p = ransac(m)
+    p = ransac(m, e=0.2)
     o = list(set(m) - set(p))
 
-    # F = estimate_F(matches[0][1])
-    # print(np.linalg.det(F), F)
+    F = estimate_F(matches[0][1])
+    print('F:\n', F)
+
+    K = read_K(os.path.join(data_dir, 'calibration.txt'))
+    print('K:\n', K)
+
+    E = estimate_E(F, K)
+    print('E:\n', E)
+
+    centers, rotations =  extract_camera_pose(E)
+    print('Centers:\n', centers, 'Rotations:\n', rotations)
 
     img1 = cv2.imread(image_paths[0])
     img2 = cv2.imread(image_paths[1])
-    
 
     cv2.imwrite('matches.png', draw_matches(img1, img2, m))
     cv2.imwrite('ransac.png', draw_matches(img1, img2, p, outliers=o))
