@@ -18,9 +18,9 @@ def main():
         matches[i] = matches_i
 
     # TESTING ------------------------------------------------------------------
-
-    p = ransac(matches[0][1])
-    o = list(set(matches[0][1]) - set(p))
+    m = matches[0][1]
+    p = ransac(m)
+    o = list(set(m) - set(p))
 
     # F = estimate_F(matches[0][1])
     # print(np.linalg.det(F), F)
@@ -29,7 +29,7 @@ def main():
     img2 = cv2.imread(image_paths[1])
     
 
-    cv2.imwrite('matches.png', draw_matches(img1, img2, p))
+    cv2.imwrite('matches.png', draw_matches(img1, img2, m))
     cv2.imwrite('ransac.png', draw_matches(img1, img2, p, outliers=o))
     
 
