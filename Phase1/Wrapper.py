@@ -2,11 +2,29 @@ import os
 import glob
 import numpy as np
 import cv2
-from IO import read_matching, draw_matches, read_K
+from IO import draw_reproj, plot_3d, plot_3d_all, read_matching, draw_matches, read_K
 from GetInlierRANSAC import ransac
 from EstimateFundementalMatrix import estimate_F
 from EssentialMatrixFromFundamentalMatrix import estimate_E
 from ExtractCameraPose import extract_camera_pose
+from LinearTriangulation import triangulate
+from DisambiguateCameraPose import disambiguate
+from NonlinearTriangulation import refine
+from NonlinearPnP import NonlinearPnP
+from LinearPnP import linear_pnp
+from PnPRANSAC import PnPRANSAC
+
+def reproj(points, K, R, C):
+    rep = []
+    P = K @ np.hstack((R, C))
+    for X in points:
+        x = P @ X
+        x = x[:2]/x[2]
+        rep.append(x)
+    return np.array(rep)
+
+def common(X, x1, x2):
+    return
             
 def main():
     data_dir  = 'Phase1/Data/'
@@ -15,34 +33,51 @@ def main():
     num_images = len(image_paths)
 
     matches = [[[] for _ in range(num_images)] for _ in range(num_images)]
+    images = []
 
     for i in range(num_images-1):
-        matches_i = read_matching(file_paths[i], num_images)
-        matches[i] = matches_i
-
-    # TESTING ------------------------------------------------------------------
-    m = matches[0][1]
-    p = ransac(m, e=0.2)
-    o = list(set(m) - set(p))
-
-    F = estimate_F(matches[0][1])
-    print('F:\n', F)
+        matches[i] = read_matching(file_paths[i], num_images)
+        images.append(cv2.imread(image_paths[i]))
 
     K = read_K(os.path.join(data_dir, 'calibration.txt'))
-    print('K:\n', K)
 
-    E = estimate_E(F, K)
-    print('E:\n', E)
-
-    centers, rotations =  extract_camera_pose(E)
-    print('Centers:\n', centers, 'Rotations:\n', rotations)
-
-    img1 = cv2.imread(image_paths[0])
-    img2 = cv2.imread(image_paths[1])
-
-    cv2.imwrite('matches.png', draw_matches(img1, img2, m))
-    cv2.imwrite('ransac.png', draw_matches(img1, img2, p, outliers=o))
+    for i in range(len(matches)):
+        for j in range(len(matches[i])):
+            matches[i][j] = ransac(matches[i][j], m=100, e=0.1)
     
+    F = estimate_F(matches[0][1])
+    E = estimate_E(F, K)
+    Cset, Rset = extract_camera_pose(E)
+    Xset = []
+    for i in range(4):
+        world = triangulate(matches[0][1], (np.zeros((1, 3)), np.identity(3)), (Cset[i], Rset[i]), K)
+        Xset.append(world)
+    best_idx = disambiguate(Xset, Cset, Rset)
+    C, R, X0 = Cset[best_idx], Rset[best_idx], Xset[best_idx]
+    x_id = [m.id for m in matches[0][1]]
+
+    X = refine(X0, (np.zeros((1, 3)), np.identity(3)), (C, R), matches[0][1], K)
+    Cset = [C]
+    Rset = [R]
+
+    # plot_3d_all(Xset)
+    # plot_3d(X0)
+    # plot_3d(X, 'proj_refined.png')
+
+    orig = {tuple(p.src_point) for p in matches[0][1]}
+    cv2.imwrite('matches_ransac.png', draw_matches(images[0], images[1], matches[0][1]))
+    cv2.imwrite('reproj.png', draw_reproj(images[0].copy(), orig, reproj(X0, K, R, C)))
+    cv2.imwrite('reproj_refined.png', draw_reproj(images[0].copy(), orig, reproj(X, K, R, C)))
+
+    for i in range(2, num_images):
+        x = np.array([n.dst_point for n in matches[0][i] if n.id in x_id])
+        idx = [n for n in range(len(matches[0][i])) if matches[0][i][n].id in x_id]
+        X = X[idx][:, :3]
+        print(linear_pnp(X, x, K))
+        Cnew, Rnew = PnPRANSAC(X, x, K)
+        Cnew, Rnew = NonlinearPnP(X, x, K, Cnew, Rnew)
+        Cset.append(Cnew)
+        Rset.append(Rnew)
 
 if __name__ == '__main__':
     main()
