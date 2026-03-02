@@ -24,7 +24,15 @@ def reproj(points, K, R, C):
     return np.array(rep)
 
 def common(X, x1, x2):
-    return
+    # print(len(X), len(x1))
+    X_ret = []
+    x_ret = []
+    for i in range(len(x1)):
+        for p in x2:
+            if x1[i].id == p.id:
+                X_ret.append(X[i][:3])
+                x_ret.append(p.src_point)
+    return X_ret, x_ret
             
 def main():
     data_dir  = 'Phase1/Data/'
@@ -54,7 +62,6 @@ def main():
         Xset.append(world)
     best_idx = disambiguate(Xset, Cset, Rset)
     C, R, X0 = Cset[best_idx], Rset[best_idx], Xset[best_idx]
-    x_id = [m.id for m in matches[0][1]]
 
     X = refine(X0, (np.zeros((1, 3)), np.identity(3)), (C, R), matches[0][1], K)
     Cset = [C]
@@ -70,14 +77,14 @@ def main():
     cv2.imwrite('reproj_refined.png', draw_reproj(images[0].copy(), orig, reproj(X, K, R, C)))
 
     for i in range(2, num_images):
-        x = np.array([n.dst_point for n in matches[0][i] if n.id in x_id])
-        idx = [n for n in range(len(matches[0][i])) if matches[0][i][n].id in x_id]
-        X = X[idx][:, :3]
-        print(linear_pnp(X, x, K))
-        Cnew, Rnew = PnPRANSAC(X, x, K)
+        X, x = common(X, matches[0][i-1], matches[0][i])
+        Cnew, Rnew = linear_pnp(X, x, K)
+        # Cnew, Rnew = PnPRANSAC(X, x, K)
         Cnew, Rnew = NonlinearPnP(X, x, K, Cnew, Rnew)
         Cset.append(Cnew)
         Rset.append(Rnew)
+        Xnew = triangulate(matches[0][i], (C, R), (Cnew, Rnew), K)
+        Xnew = refine(Xnew, (C, R), (Cnew, Rnew), matches[0][i], K)
 
 if __name__ == '__main__':
     main()
