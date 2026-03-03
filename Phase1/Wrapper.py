@@ -53,7 +53,7 @@ def main():
     for i in range(len(matches)):
         print(f'RANSAC matchfile {i}')
         for j in range(len(matches[i])):
-            matches[i][j] = ransac(matches[i][j], m=2000, e=0.1, max_pct=95)
+            matches[i][j] = ransac(matches[i][j], m=5000, e=0.1, max_pct=95)
     
     F = estimate_F(matches[0][1])
     E = estimate_E(F, K)
@@ -90,8 +90,8 @@ def main():
         Xnew, xnew = common(Xset[-1], ids, matches[i-1][i])
         # print(len(X), len(x))
         # Cnew, Rnew = linear_pnp(X, x, K)
-        Cnew, Rnew = PnPRANSAC(X, x, K)
-        Cnew, Rnew = NonlinearPnP(X, x, K, Cnew, Rnew)
+        Cnew, Rnew = PnPRANSAC(Xnew, xnew, K)
+        Cnew, Rnew = NonlinearPnP(Xnew, xnew, K, Cnew, Rnew)
         Cset.append(Cnew)
         Rset.append(Rnew)
         Xnew, xnew, ids = triangulate(matches[i-1][i], (Cset[i-1], Rset[i-1]), (Cnew, Rnew), K)
