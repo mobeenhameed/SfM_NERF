@@ -81,27 +81,30 @@ def main():
     orig = {tuple(p.src_point) for p in matches[0][1]}
     cv2.imwrite('matches_ransac.png', draw_matches(images[0], images[1], matches[0][1]))
     # cv2.imwrite('reproj.png', draw_reproj(images[0].copy(), orig, reproj(X0, K, R, C)))
-    cv2.imwrite('reproj.png', draw_reproj(images[0].copy(), orig, reproj(X, K, R, C)))
+    cv2.imwrite('reproj0.png', draw_reproj(images[0].copy(), orig, reproj(X, K, R, C)))
 
-    for i in range(2, num_images):
+    for i in range(1, num_images):
+        Xset = [X]
         print(f'register camera {i}')
         # print(i)
-        Xnew, xnew = common(X, ids, matches[i-1][i])
+        Xnew, xnew = common(Xset[-1], ids, matches[i-1][i])
         # print(len(X), len(x))
         # Cnew, Rnew = linear_pnp(X, x, K)
         Cnew, Rnew = PnPRANSAC(X, x, K)
         Cnew, Rnew = NonlinearPnP(X, x, K, Cnew, Rnew)
         Cset.append(Cnew)
         Rset.append(Rnew)
-        Xnew, xnew, ids = triangulate(matches[0][i], (C, R), (Cnew, Rnew), K)
-        Xnew = refine(Xnew, (C, R), (Cnew, Rnew), matches[0][i], K)
+        Xnew, xnew, ids = triangulate(matches[i-1][i], (Cset[i-1], Rset[i-1]), (Cnew, Rnew), K)
+        Xnew = refine(Xnew, (Cset[i-1], Rset[i-1]), (Cnew, Rnew), matches[i-1][i], K)
         cv2.imwrite(f'reproj{i}.png', draw_reproj(images[i-1], xnew, reproj(Xnew, K, Rnew, Cnew)))
-        X = np.append(X, Xnew)
+        Xset = np.append(Xset, Xnew)
         camera_indices = []
         point_indices = []
 
-        # for pt in range(len())
-        # V = build_visibility_matrix(Cset)
+        # for pt in range(len(Xset)):
+
+            
+        # V = build_visibility_matrix()
 
 if __name__ == '__main__':
     main()

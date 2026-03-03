@@ -85,7 +85,7 @@ def plot_3d(pts, filename='proj.png'):
     plt.scatter(x, z, s=1)
 
     plt.savefig(filename)
-    plt.show()
+    # plt.show()
 
 def plot_3d_all(pts, filename='proj_all.png'):
     colors = ['red', 'green', 'blue', 'magenta']
@@ -101,7 +101,7 @@ def plot_3d_all(pts, filename='proj_all.png'):
 
         plt.scatter(x, z, color=c, s=1)
     plt.savefig(filename)
-    plt.show()
+    # plt.show()
 
 def draw_reproj(out, pts, reproj):
     for p, r in zip(pts, reproj):
