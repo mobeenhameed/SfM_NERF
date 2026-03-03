@@ -2,7 +2,7 @@ import numpy as np
 from scipy import optimize
 
 def one(orig, X, P):
-    return (orig - (P[:2]@X)/(P[2]@X))**2
+    return (orig - (P[:2]@X)/(P[2]@X))
 
 def residuals(X, P1, P2, orig_1, orig_2):
     return np.hstack([one(orig_1, X, P1), one(orig_2, X, P2)])

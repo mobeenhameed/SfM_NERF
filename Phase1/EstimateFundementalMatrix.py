@@ -13,7 +13,13 @@ def estimate_F(matches):
     A = np.array(A, dtype=np.float64)
 
     _, _, Vt = np.linalg.svd(A)
-    F = np.reshape(Vt[-1], (3, 3))
+    f = Vt[-1]
+    F = np.array([
+        [f[0], f[3], f[6]],
+        [f[1], f[4], f[7]],
+        [f[2], f[5], f[8]]
+    ])
+    
 
     U, S, Vt = np.linalg.svd(F)
     S[-1] = 0.0

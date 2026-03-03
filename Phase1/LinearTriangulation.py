@@ -24,7 +24,7 @@ def triangulate(matches, pose1, pose2, K):
 
         _, _, Vt = np.linalg.svd(A)
         X = Vt[-1]
-        world.append(X[:3])
+        world.append(X[:3]/X[3])
         ids.append(m.id)
         image.append(p2)
 
