@@ -3,7 +3,7 @@ import numpy as np
 from EstimateFundementalMatrix import estimate_F
 
 
-def ransac(matches, m=100, e=0.1):
+def ransac(matches, m=100, e=0.1, max_pct=90):
     best_inliers = []
     best_count = 0
 
@@ -25,5 +25,7 @@ def ransac(matches, m=100, e=0.1):
         if best_count < len(inliers):
             best_count = len(inliers)
             best_inliers = inliers
+        if len(best_inliers) >= len(matches)*max_pct:
+            break
 
     return best_inliers

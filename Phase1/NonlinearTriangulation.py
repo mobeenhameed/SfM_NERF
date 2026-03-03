@@ -17,7 +17,7 @@ def refine(X, pose1, pose2, matches, K):
     for i in range(len(X)):
         orig_1 = matches[i].src_point
         orig_2 = matches[i].dst_point
-        o = optimize.least_squares(residuals, X[i], method='lm', args=[P1, P2, orig_1, orig_2])
-        refined.append(o.x/o.x[3])
+        o = optimize.least_squares(residuals, np.append(X[i], 1), method='lm', args=[P1, P2, orig_1, orig_2])
+        refined.append(o.x[:3]/o.x[3])
 
     return refined

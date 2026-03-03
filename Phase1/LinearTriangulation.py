@@ -2,6 +2,8 @@ import numpy as np
 
 def triangulate(matches, pose1, pose2, K):
     world = []
+    ids = []
+    image = []
     C1, R1 = pose1
     C2, R2 = pose2
 
@@ -22,7 +24,8 @@ def triangulate(matches, pose1, pose2, K):
 
         _, _, Vt = np.linalg.svd(A)
         X = Vt[-1]
-        X = X/X[3]
-        world.append(X)
+        world.append(X[:3])
+        ids.append(m.id)
+        image.append(p2)
 
-    return np.array(world)
+    return np.array(world), image, ids

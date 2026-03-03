@@ -8,7 +8,7 @@ def _project_points(X_world, C, R, K):
     K = np.asarray(K, dtype=np.float64)
 
     X_h = np.hstack((X_world, np.ones((X_world.shape[0], 1), dtype=np.float64)))
-    P = K @ R @ np.hstack((np.eye(3), -C.reshape(3, 1)))
+    P = K @ np.hstack((R, -R @ C.reshape(3,1)))
     x_proj_h = (P @ X_h.T).T
     z = x_proj_h[:, 2:3]
     z = np.where(np.abs(z) < 1e-12, 1e-12, z)
@@ -20,9 +20,9 @@ def pnp_ransac(
     X_world,
     x_image,
     K,
-    iterations=2000,
-    threshold=5.0,
-    sample_size=6,
+    iterations=10000,
+    threshold=50.0,
+    sample_size=12,
     random_state=7,
     return_inliers=False,
 ):
@@ -55,6 +55,7 @@ def pnp_ransac(
         idx = rng.choice(n, size=sample_size, replace=False)
         X_sample = X_world[idx]
         x_sample = x_image[idx]
+        # print(f'X_sample: {X_sample}, x_sample: {x_sample}')
 
         try:
             C_candidate, R_candidate = linear_pnp(X_sample, x_sample, K)
