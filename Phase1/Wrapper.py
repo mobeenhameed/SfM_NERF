@@ -5,7 +5,7 @@ import cv2
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from IO import read_matching, read_K, draw_reproj, plot_3d, plot_3d_comparison, plot_3d_overlay, plot_3d_ba_comparison
+from IO import draw_matches, read_matching, read_K, draw_reproj, plot_3d, plot_3d_comparison, plot_3d_overlay, plot_3d_ba_comparison
 from EstimateFundementalMatrix import estimate_F
 from GetInlierRANSAC import ransac
 from EssentialMatrixFromFundamentalMatrix import estimate_E
@@ -87,7 +87,11 @@ def main():
     E_01 = estimate_E(F_01, K)
     C_set, R_set = extract_camera_pose(E_01)
 
-
+    image0 = cv2.imread('Phase1/Data/1.png')
+    image1 = cv2.imread('Phase1/Data/2.png')
+    outliers = list(set(matches_01)-set(inliers_01))
+    cv2.imwrite('matches.png', draw_matches(image0, image1, matches_01))
+    cv2.imwrite('ransac.png', draw_matches(image0, image1, inliers_01, outliers=outliers))
     # Triangulate under each of the 4 candidate poses, pick by cheirality
     cand_pts = []
     for C_c, R_c in zip(C_set, R_set):
