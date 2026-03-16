@@ -131,6 +131,8 @@ def train(images, poses, camera_info, args):
     model = NeRFmodel(args.n_pos_freq, args.n_dirc_freq).to(device)
     optimizer = AdamW(model.parameters(), lr=args.lrate)
 
+    losses = []
+
     for iter in tqdm(range(args.max_iters), desc='Iteration', position=0):
         points, directions, gt = generateBatch(images, poses, camera_info, args)
         pred = render(model, points, directions, args)
@@ -138,6 +140,26 @@ def train(images, poses, camera_info, args):
         optimizer.zero_grad()
         loss_this_iteration.backward()
         optimizer.step()
+        losses.append(loss_this_iteration.item())
+        if iter % 1000 == 0:
+            torch.save({
+                'model_state_dict': model.state_dict(),
+                'optimizer_state_dict': optimizer.state_dict(),
+                'iter': iter,
+            }, f'ckpt_{iter}.ckpt')
+                
+    torch.save(model.state_dict(), f"model.ckpt")
+
+    plt.figure(figsize=(8,5))
+    plt.plot(losses)
+    plt.title("NeRF Training Loss")
+    plt.xlabel("Iteration")
+    plt.ylabel("Loss")
+    plt.grid(True)
+    plt.savefig("training_loss.png", dpi=200)
+    plt.close()
+
+
 
 def test(images, poses, camera_info, args):
     return
@@ -166,7 +188,7 @@ def configParser():
     parser.add_argument('--n_sample',default=64,help="number of sample per ray")
     parser.add_argument('--near',default=2.0,type=float,help="near bound for ray sampling")
     parser.add_argument('--far',default=6.0,type=float,help="far bound for ray sampling")
-    parser.add_argument('--max_iters',default=10000,help="number of max iterations for training")
+    parser.add_argument('--max_iters',default=10000,type=int,help="number of max iterations for training")
     parser.add_argument('--logs_path',default="./logs/",help="logs path")
     parser.add_argument('--checkpoint_path',default="./Phase2/example_checkpoint/",help="checkpoints path")
     parser.add_argument('--load_checkpoint',default=True,help="whether to load checkpoint or not")
