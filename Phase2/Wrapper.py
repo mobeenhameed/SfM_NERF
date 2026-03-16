@@ -52,7 +52,7 @@ def generateBatch(images, poses, camera_info, args):
         A set of rays
     """
     H, W, F = camera_info
-    poses = torch.from_numpy(poses)
+    poses = torch.from_numpy(poses).to(device)
     
     rays_o, rays_d, i, j = get_rays_batch(H, W, F, poses)
     rays_o = rays_o.reshape(-1, 3)
@@ -66,7 +66,7 @@ def generateBatch(images, poses, camera_info, args):
     i_batch = i[idx]
     j_batch = j[idx]
 
-    gt = torch.from_numpy(images[idx //(H*W), i_batch, j_batch, :3])
+    gt = torch.from_numpy(images[idx //(H*W), i_batch, j_batch, :3], device=device)
 
     
     return rays_o_batch, rays_d_batch, gt
@@ -141,7 +141,7 @@ def train(images, poses, camera_info, args):
         loss_this_iteration.backward()
         optimizer.step()
         losses.append(loss_this_iteration.item())
-        if iter % 1000 == 0:
+        if iter % args.save_ckpt_iter == 0:
             torch.save({
                 'model_state_dict': model.state_dict(),
                 'optimizer_state_dict': optimizer.state_dict(),

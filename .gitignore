@@ -2,3 +2,5 @@
 !Phase1/Data/*.png
 *.png
 */__pycache__/
+*.ckpt
+*.zip
