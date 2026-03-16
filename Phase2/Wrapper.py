@@ -162,7 +162,25 @@ def train(images, poses, camera_info, args):
 
 
 def test(images, poses, camera_info, args):
-    return
+    model = NeRFmodel(args.n_pos_freq, args.n_dirc_freq)
+    model.load_state_dict(torch.load(args.checkpoint_path, map_location=device))
+    # model.to(device)
+    model.eval()
+
+    H, W, F = camera_info
+    poses = torch.from_numpy(poses).to(device)
+    
+    rays_o, rays_d = get_rays(H, W, F, poses[0])
+    rays_o = rays_o.reshape(-1, 3)
+    rays_d = rays_d.reshape(-1, 3)
+
+    image = render(model, rays_o, rays_d, args)
+    image = torch.clamp(image, 0.0, 1.0)
+    image_np = (image.cpu().numpy() * 255).astype(np.uint8)
+    image = image.reshape(H, W, 3)
+
+    imageio.imwrite("render.png", image)
+
 
 def main(args):
     # load data
@@ -190,7 +208,7 @@ def configParser():
     parser.add_argument('--far',default=6.0,type=float,help="far bound for ray sampling")
     parser.add_argument('--max_iters',default=10000,type=int,help="number of max iterations for training")
     parser.add_argument('--logs_path',default="./logs/",help="logs path")
-    parser.add_argument('--checkpoint_path',default="./Phase2/example_checkpoint/",help="checkpoints path")
+    parser.add_argument('--checkpoint_path',default="./Phase2/model.ckpt",help="checkpoint path")
     parser.add_argument('--load_checkpoint',default=True,help="whether to load checkpoint or not")
     parser.add_argument('--save_ckpt_iter',default=1000,help="num of iteration to save checkpoint")
     parser.add_argument('--images_path', default="./image/",help="folder to store images")
