@@ -159,19 +159,6 @@ def train(images, poses, camera_info, args):
     plt.savefig("training_loss.png", dpi=200)
     plt.close()
 
-
-def render_image(model, rays_o, rays_d, args):
-    N = rays_o.shape[0]
-    rgb_chunks = []
-
-    for i in range(0, N, args.chunk):
-        ro = rays_o[i:i+args.chunk]
-        rd = rays_d[i:i+args.chunk]
-        rgb = render(model, ro, rd, args)
-        rgb_chunks.append(rgb)
-
-    return torch.cat(rgb_chunks, dim=0)
-
 def test(images, poses, camera_info, args):
     model = NeRFmodel(args.n_pos_freq, args.n_dirc_freq)
     model.load_state_dict(torch.load(args.checkpoint_path, map_location=device))
@@ -179,13 +166,12 @@ def test(images, poses, camera_info, args):
     model.eval()
 
     H, W, F = camera_info
-    poses = torch.from_numpy(poses).to(device)
     
-    rays_o, rays_d = get_rays(H, W, F, poses[0])
+    rays_o, rays_d = get_rays(H, W, F, torch.from_numpy(poses[0]).to(device))
     rays_o = rays_o.reshape(-1, 3)
     rays_d = rays_d.reshape(-1, 3)
 
-    image = render_image(model, rays_o, rays_d, args)
+    image = render(model, rays_o, rays_d, args)
     image = torch.clamp(image, 0.0, 1.0)
     image_np = (image.detach().numpy() * 255).astype(np.uint8)
     image_np = image_np.reshape(H, W, 3)
