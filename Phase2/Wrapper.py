@@ -80,11 +80,52 @@ def render(model, rays_origin, rays_direction, args):
     """
     Input:
         model: NeRF model
-        rays_origin: origins of input rays
-        rays_direction: direction of input rays
+        rays_origin:    [N, 3] ray origins in world space
+        rays_direction: [N, 3] ray directions (unit vectors) in world space
+        args: near/far bounds, n_sample, etc.
     Outputs:
-        rgb values of input rays
+        rgb_map: [N, 3] composited RGB colour for each ray
     """
+    near = getattr(args, 'near', 2.0)
+    far  = getattr(args, 'far',  6.0)
+
+    # Stratified sampling along each ray
+    # pts: [N, S, 3]   z_vals: [N, S]
+    pts, z_vals = sample_points_along_rays(
+        rays_origin, rays_direction, near, far, args.n_sample,
+        perturb=model.training
+    )
+
+    N, S = pts.shape[:2]
+
+    # Flatten (N, S) → (N*S,) so we can run a single forward pass
+    pts_flat  = pts.reshape(N * S, 3)
+    dirs_flat = rays_direction[:, None, :].expand(N, S, 3).reshape(N * S, 3)
+
+    # Model output: [N*S, 4] → columns are (R, G, B, σ)
+    raw = model(pts_flat, dirs_flat).reshape(N, S, 4)
+
+    rgb_raw   = raw[..., :3]   # [N, S, 3]  already sigmoid'd in model
+    sigma_raw = raw[..., 3]    # [N, S]     raw (unbounded) density
+
+    # Inter-sample distances δ_i  (last bin is open → very large δ)
+    deltas = z_vals[..., 1:] - z_vals[..., :-1]                                  # [N, S-1]
+    deltas = torch.cat([deltas, torch.full_like(deltas[..., :1], 1e10)], dim=-1) # [N, S]
+
+    # α_i = 1 − exp(−ReLU(σ_i) · δ_i)
+    alpha = 1.0 - torch.exp(-F.relu(sigma_raw) * deltas)  # [N, S]
+
+    # Accumulated transmittance T_i = ∏_{j<i} (1 − α_j)
+    ones = torch.ones(N, 1, device=alpha.device)
+    T = torch.cumprod(torch.cat([ones, 1.0 - alpha[:, :-1] + 1e-10], dim=-1), dim=-1)  # [N, S]
+
+    # Rendering weights w_i = T_i · α_i
+    weights = T * alpha  # [N, S]
+
+    # Composite colour:  C = Σ_i w_i · c_i
+    rgb_map = (weights.unsqueeze(-1) * rgb_raw).sum(dim=1)  # [N, 3]
+
+    return rgb_map
 
 def loss(groundtruth, prediction):
     loss = torch.nn.MSELoss()
@@ -126,7 +167,9 @@ def configParser():
     parser.add_argument('--n_pos_freq',default=10,help="number of positional encoding frequencies for position")
     parser.add_argument('--n_dirc_freq',default=4,help="number of positional encoding frequencies for viewing direction")
     parser.add_argument('--n_rays_batch',default=32*32*4,help="number of rays per batch")
-    parser.add_argument('--n_sample',default=400,help="number of sample per ray")
+    parser.add_argument('--n_sample',default=64,help="number of sample per ray")
+    parser.add_argument('--near',default=2.0,type=float,help="near bound for ray sampling")
+    parser.add_argument('--far',default=6.0,type=float,help="far bound for ray sampling")
     parser.add_argument('--max_iters',default=10000,help="number of max iterations for training")
     parser.add_argument('--logs_path',default="./logs/",help="logs path")
     parser.add_argument('--checkpoint_path',default="./Phase2/example_checkpoint/",help="checkpoints path")
