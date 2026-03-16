@@ -12,6 +12,7 @@ from torch.optim import AdamW
 
 from NeRFModel import *
 from load_blender import load_blender_data
+from rays import *
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 np.random.seed(0)
@@ -27,7 +28,7 @@ def loadDataset(data_path, mode):
         pose: corresponding camera pose in world frame
     """
     images, pose, camera_info = load_blender_data(data_path, mode)
-    return camera_info, images, pose
+    return images, pose, camera_info
 
 # def PixelToRay(camera_info, pose, pixelPosition, args):
 #     """
@@ -40,7 +41,7 @@ def loadDataset(data_path, mode):
 #         ray origin and direction
 #     """
 
-def generateBatch(images, poses, camera_info, args):
+def generateBatch(poses, camera_info, args):
     """
     Input:
         images: all images in dataset
@@ -50,6 +51,24 @@ def generateBatch(images, poses, camera_info, args):
     Outputs:
         A set of rays
     """
+    H, W, F = camera_info
+    poses = torch.from_numpy(poses)
+    
+    rays_o, rays_d = get_rays_batch(H, W, F, poses)
+    rays_o = rays_o.reshape(-1, 3)
+    rays_d = rays_d.reshape(-1, 3)
+    idx = torch.randint(0, rays_o.shape[0], (args.n_rays_batch,))
+    rays_o_batch = rays_o[idx]
+    rays_d_batch = rays_d[idx]
+
+
+    pts, z = sample_points_along_rays(rays_o_batch, rays_d_batch, 0, 1, args.n_sample)
+    B, S = args.n_rays_batch, args.n_sample
+    x = pts.reshape(B*S, 3)
+    d = rays_d_batch[:, None, :].expand(B, S, 3).reshape(B*S, 3)
+
+    
+    return x, d, z
 
 
 def render(model, rays_origin, rays_direction, args):
@@ -71,9 +90,9 @@ def train(images, poses, camera_info, args):
     optimizer = AdamW(model.parameters(), lr=args.lrate)
 
     for iter in tqdm(range(args.max_iters), desc='Iteration', position=0):
-        batch = ...
-        pred = model(batch)
-        loss_this_iteration = loss(batch, pred)
+        points, directions = generateBatch(poses, camera_info, args)
+        pred = model(points, directions)
+        loss_this_iteration = ...
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
