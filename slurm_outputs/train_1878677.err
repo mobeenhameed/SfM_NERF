@@ -1,19 +1,0 @@
-2026-03-16 17:05:55.284973: I tensorflow/core/platform/cpu_feature_guard.cc:193] This TensorFlow binary is optimized with oneAPI Deep Neural Network Library (oneDNN) to use the following CPU instructions in performance-critical operations:  AVX2 AVX512F AVX512_VNNI AVX512_BF16 AVX_VNNI AMX_TILE AMX_INT8 AMX_BF16 FMA
-To enable them in other operations, rebuild TensorFlow with the appropriate compiler flags.
-2026-03-16 17:05:55.749853: I tensorflow/core/util/port.cc:104] oneDNN custom operations are on. You may see slightly different numerical results due to floating-point round-off errors from different computation orders. To turn them off, set the environment variable `TF_ENABLE_ONEDNN_OPTS=0`.
-2026-03-16 17:05:58.769475: W tensorflow/compiler/xla/stream_executor/platform/default/dso_loader.cc:64] Could not load dynamic library 'libnvinfer.so.7'; dlerror: libnvinfer.so.7: cannot open shared object file: No such file or directory; LD_LIBRARY_PATH: /cm/shared/apps/cudnn8.5-cuda11.7/8.5.0.96/lib64:/cm/shared/apps/cudnn8.5-cuda11.7/8.5.0.96/lib:/cm/local/apps/cuda/libs/current/lib64:/cm/shared/apps/cuda11.7/toolkit/11.7.1/targets/x86_64-linux/lib:/cm/shared/spack/opt/spack/linux-ubuntu20.04-x86_64/gcc-12.1.0/openssl-1.1.1o-bowp5gw5qddog6lj32z53m7fj6d724yo/lib:/cm/shared/apps/slurm/current/lib64/slurm:/cm/shared/apps/slurm/current/lib64
-2026-03-16 17:05:58.770126: W tensorflow/compiler/xla/stream_executor/platform/default/dso_loader.cc:64] Could not load dynamic library 'libnvinfer_plugin.so.7'; dlerror: libnvinfer_plugin.so.7: cannot open shared object file: No such file or directory; LD_LIBRARY_PATH: /cm/shared/apps/cudnn8.5-cuda11.7/8.5.0.96/lib64:/cm/shared/apps/cudnn8.5-cuda11.7/8.5.0.96/lib:/cm/local/apps/cuda/libs/current/lib64:/cm/shared/apps/cuda11.7/toolkit/11.7.1/targets/x86_64-linux/lib:/cm/shared/spack/opt/spack/linux-ubuntu20.04-x86_64/gcc-12.1.0/openssl-1.1.1o-bowp5gw5qddog6lj32z53m7fj6d724yo/lib:/cm/shared/apps/slurm/current/lib64/slurm:/cm/shared/apps/slurm/current/lib64
-2026-03-16 17:05:58.770134: W tensorflow/compiler/tf2tensorrt/utils/py_utils.cc:38] TF-TRT Warning: Cannot dlopen some TensorRT libraries. If you would like to use Nvidia GPU with TensorRT, please make sure the missing libraries mentioned above are installed properly.
-Iteration:   0%|          | 0/10000 [00:00<?, ?it/s]Iteration:   0%|          | 0/10000 [00:00<?, ?it/s]
-Traceback (most recent call last):
-  File "/home/ldgiffune/CS549-P2/Phase2/Wrapper.py", line 202, in <module>
-    main(args)
-  File "/home/ldgiffune/CS549-P2/Phase2/Wrapper.py", line 174, in main
-    train(images, poses, camera_info, args)
-  File "/home/ldgiffune/CS549-P2/Phase2/Wrapper.py", line 137, in train
-    points, directions, gt = generateBatch(images, poses, camera_info, args)
-  File "/home/ldgiffune/CS549-P2/Phase2/Wrapper.py", line 69, in generateBatch
-    gt = torch.from_numpy(images[idx //(H*W), i_batch, j_batch, :3]).to(device)
-  File "/home/ldgiffune/turing_cluster_scripts/.venv/lib/python3.9/site-packages/torch/_tensor.py", line 1226, in __array__
-    return self.numpy()
-TypeError: can't convert cuda:0 device type tensor to numpy. Use Tensor.cpu() to copy the tensor to host memory first.
