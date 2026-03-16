@@ -66,7 +66,7 @@ def generateBatch(images, poses, camera_info, args):
     i_batch = i[idx]
     j_batch = j[idx]
 
-    gt = torch.from_numpy(images).to(device)[idx //(H*W), i_batch, j_batch, :3]
+    gt = torch.from_numpy(images).to(device)[idx // (H*W), i_batch, j_batch, :3]
 
     
     return rays_o_batch, rays_d_batch, gt
@@ -160,11 +160,22 @@ def train(images, poses, camera_info, args):
     plt.close()
 
 
+def render_image(model, rays_o, rays_d, args):
+    N = rays_o.shape[0]
+    rgb_chunks = []
+
+    for i in range(0, N, args.chunk):
+        ro = rays_o[i:i+args.chunk]
+        rd = rays_d[i:i+args.chunk]
+        rgb = render(model, ro, rd, args)
+        rgb_chunks.append(rgb)
+
+    return torch.cat(rgb_chunks, dim=0)
 
 def test(images, poses, camera_info, args):
     model = NeRFmodel(args.n_pos_freq, args.n_dirc_freq)
     model.load_state_dict(torch.load(args.checkpoint_path, map_location=device))
-    # model.to(device)
+    model.to(device)
     model.eval()
 
     H, W, F = camera_info
@@ -174,7 +185,7 @@ def test(images, poses, camera_info, args):
     rays_o = rays_o.reshape(-1, 3)
     rays_d = rays_d.reshape(-1, 3)
 
-    image = render(model, rays_o, rays_d, args)
+    image = render_image(model, rays_o, rays_d, args)
     image = torch.clamp(image, 0.0, 1.0)
     image_np = (image.detach().numpy() * 255).astype(np.uint8)
     image_np = image_np.reshape(H, W, 3)
