@@ -41,7 +41,7 @@ def loadDataset(data_path, mode):
 #         ray origin and direction
 #     """
 
-def generateBatch(poses, camera_info, args):
+def generateBatch(images, poses, camera_info, args):
     """
     Input:
         images: all images in dataset
@@ -54,21 +54,26 @@ def generateBatch(poses, camera_info, args):
     H, W, F = camera_info
     poses = torch.from_numpy(poses)
     
-    rays_o, rays_d = get_rays_batch(H, W, F, poses)
+    rays_o, rays_d, i, j = get_rays_batch(H, W, F, poses)
     rays_o = rays_o.reshape(-1, 3)
     rays_d = rays_d.reshape(-1, 3)
+    i = i.reshape(-1)
+    j = j.reshape(-1)
+
     idx = torch.randint(0, rays_o.shape[0], (args.n_rays_batch,))
     rays_o_batch = rays_o[idx]
     rays_d_batch = rays_d[idx]
-
+    i_batch = i[idx]
+    j_batch = j[idx]
 
     pts, z = sample_points_along_rays(rays_o_batch, rays_d_batch, 0, 1, args.n_sample)
     B, S = args.n_rays_batch, args.n_sample
     x = pts.reshape(B*S, 3)
     d = rays_d_batch[:, None, :].expand(B, S, 3).reshape(B*S, 3)
+    gt = images[idx //(H*W), i_batch, j_batch]
 
     
-    return x, d, z
+    return x, d, z, gt
 
 
 def render(model, rays_origin, rays_direction, args):
@@ -90,9 +95,9 @@ def train(images, poses, camera_info, args):
     optimizer = AdamW(model.parameters(), lr=args.lrate)
 
     for iter in tqdm(range(args.max_iters), desc='Iteration', position=0):
-        points, directions = generateBatch(poses, camera_info, args)
-        pred = model(points, directions)
-        loss_this_iteration = ...
+        points, directions, z, gt = generateBatch(images, poses, camera_info, args)
+        pred = render(model, points, directions)
+        loss_this_iteration = loss(gt, pred)
         optimizer.zero_grad()
         loss_this_iteration.backward()
         optimizer.step()

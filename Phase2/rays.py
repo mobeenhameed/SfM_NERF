@@ -50,6 +50,8 @@ def get_rays(H, W, focal, c2w):
     # Ray origin: the camera centre in world space (translation column of c2w)
     rays_o = c2w[:3, 3].expand_as(rays_d)  # [H, W, 3]
 
+# i: [H, W], j: [H, W]
+
     return rays_o, rays_d
 
 
@@ -72,7 +74,14 @@ def get_rays_batch(H, W, focal, poses):
         o, d = get_rays(H, W, focal, poses[i])
         all_o.append(o)
         all_d.append(d)
-    return torch.stack(all_o), torch.stack(all_d)
+
+    # Pixel index for each ray
+    j, i = torch.meshgrid(
+        torch.arange(W, device=poses.device),
+        torch.arange(H, device=poses.device),
+        indexing="xy"
+    )
+    return torch.stack(all_o), torch.stack(all_d), i, j
 
 
 def sample_points_along_rays(rays_o, rays_d, near, far, n_samples, perturb=True):
