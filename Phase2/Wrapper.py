@@ -7,6 +7,8 @@ import imageio
 import torch
 import matplotlib.pyplot as plt
 import os
+from torch.nn import functional as F
+from torch.optim import AdamW
 
 from NeRFModel import *
 from load_blender import load_blender_data
@@ -24,18 +26,19 @@ def loadDataset(data_path, mode):
         images: images
         pose: corresponding camera pose in world frame
     """
-    return load_blender_data(data_path, mode)
+    images, pose, camera_info = load_blender_data(data_path, mode)
+    return camera_info, images, pose
 
-def PixelToRay(camera_info, pose, pixelPosition, args):
-    """
-    Input:
-        camera_info: image width, height, camera matrix 
-        pose: camera pose in world frame
-        pixelPoition: pixel position in the image
-        args: get near and far range, sample rate ...
-    Outputs:
-        ray origin and direction
-    """
+# def PixelToRay(camera_info, pose, pixelPosition, args):
+#     """
+#     Input:
+#         camera_info: image width, height, camera matrix 
+#         pose: camera pose in world frame
+#         pixelPoition: pixel position in the image
+#         args: get near and far range, sample rate ...
+#     Outputs:
+#         ray origin and direction
+#     """
 
 def generateBatch(images, poses, camera_info, args):
     """
@@ -48,6 +51,7 @@ def generateBatch(images, poses, camera_info, args):
         A set of rays
     """
 
+
 def render(model, rays_origin, rays_direction, args):
     """
     Input:
@@ -59,13 +63,23 @@ def render(model, rays_origin, rays_direction, args):
     """
 
 def loss(groundtruth, prediction):
-
+    loss = torch.nn.MSELoss()
+    return loss(prediction, groundtruth)
 
 def train(images, poses, camera_info, args):
-    
+    model = NeRFmodel(args.n_pos_freq, args.n_dirc_freq).to(device)
+    optimizer = AdamW(model.parameters(), lr=args.lrate)
+
+    for iter in tqdm(range(args.max_iters), desc='Iteration', position=0):
+        batch = ...
+        pred = model(batch)
+        loss_this_iteration = loss(batch, pred)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
 
 def test(images, poses, camera_info, args):
-
+    return
 
 def main(args):
     # load data
