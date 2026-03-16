@@ -94,7 +94,7 @@ def train(images, poses, camera_info, args):
         pred = model(points, directions)
         loss_this_iteration = ...
         optimizer.zero_grad()
-        loss.backward()
+        loss_this_iteration.backward()
         optimizer.step()
 
 def test(images, poses, camera_info, args):
