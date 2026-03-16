@@ -66,7 +66,7 @@ def generateBatch(images, poses, camera_info, args):
     i_batch = i[idx]
     j_batch = j[idx]
 
-    gt = torch.from_numpy(images[idx //(H*W), i_batch, j_batch, :3], device=device)
+    gt = torch.from_numpy(images).to(device)[idx //(H*W), i_batch, j_batch, :3]
 
     
     return rays_o_batch, rays_d_batch, gt
