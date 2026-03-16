@@ -176,10 +176,10 @@ def test(images, poses, camera_info, args):
 
     image = render(model, rays_o, rays_d, args)
     image = torch.clamp(image, 0.0, 1.0)
-    image_np = (image.cpu().numpy() * 255).astype(np.uint8)
-    image = image.reshape(H, W, 3)
+    image_np = (image.detach().numpy() * 255).astype(np.uint8)
+    image_np = image_np.reshape(H, W, 3)
 
-    imageio.imwrite("render.png", image)
+    imageio.imwrite("render.png", image_np)
 
 
 def main(args):
@@ -203,7 +203,7 @@ def configParser():
     parser.add_argument('--n_pos_freq',default=10,help="number of positional encoding frequencies for position")
     parser.add_argument('--n_dirc_freq',default=4,help="number of positional encoding frequencies for viewing direction")
     parser.add_argument('--n_rays_batch',default=32*32*4,help="number of rays per batch")
-    parser.add_argument('--n_sample',default=64,help="number of sample per ray")
+    parser.add_argument('--n_sample',default=64,type=int,help="number of sample per ray")
     parser.add_argument('--near',default=2.0,type=float,help="near bound for ray sampling")
     parser.add_argument('--far',default=6.0,type=float,help="far bound for ray sampling")
     parser.add_argument('--max_iters',default=10000,type=int,help="number of max iterations for training")
