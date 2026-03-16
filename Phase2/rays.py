@@ -81,6 +81,9 @@ def get_rays_batch(H, W, focal, poses):
         torch.arange(H, device=poses.device),
         indexing="xy"
     )
+    i = i.expand(poses.shape[0], H, W)
+    j = j.expand(poses.shape[0], H, W)
+
     return torch.stack(all_o), torch.stack(all_d), i, j
 
 
