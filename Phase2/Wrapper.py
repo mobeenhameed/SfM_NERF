@@ -61,20 +61,24 @@ def generateBatch(images, poses, camera_info, args):
     return rays_o_batch, rays_d_batch, gt
 
 
-def volume_render(rgb_raw, sigma_raw, z_vals):
+def volume_render(rgb_raw, sigma_raw, z_vals, noise_std=0.0):
     """
     Alpha compositing along rays (Eq. 3 from the NeRF paper).
 
     Args:
-        rgb_raw:   [N, S, 3]  per-sample RGB (already sigmoid'd)
-        sigma_raw: [N, S]     per-sample raw density (unbounded)
-        z_vals:    [N, S]     sample depths
+        rgb_raw:    [N, S, 3]  per-sample RGB (already sigmoid'd)
+        sigma_raw:  [N, S]     per-sample raw density (unbounded)
+        z_vals:     [N, S]     sample depths
+        noise_std:  float      std of noise added to sigma during training (0 at inference)
 
     Returns:
         rgb_map: [N, 3]   composited colour per ray
         weights: [N, S]   rendering weights w_i = T_i * alpha_i
     """
     N = rgb_raw.shape[0]
+
+    if noise_std > 0.0:
+        sigma_raw = sigma_raw + torch.randn_like(sigma_raw) * noise_std
 
     deltas = z_vals[..., 1:] - z_vals[..., :-1]                                  # [N, S-1]
     deltas = torch.cat([deltas, torch.full_like(deltas[..., :1], 1e10)], dim=-1) # [N, S]
@@ -104,9 +108,10 @@ def render(model_coarse, model_fine, rays_o, rays_d, args, perturb=True):
         rgb_coarse: [N, 3]
         rgb_fine:   [N, 3]
     """
-    near, far       = args.near, args.far
+    near, far        = args.near, args.far
     n_coarse, n_fine = args.n_coarse, args.n_fine
-    N = rays_o.shape[0]
+    N                = rays_o.shape[0]
+    noise_std        = args.noise_std if perturb else 0.0
 
     # ── Coarse pass ──────────────────────────────────────────────────────────
     pts_c, z_c = sample_points_along_rays(rays_o, rays_d, near, far, n_coarse, perturb)
@@ -116,10 +121,9 @@ def render(model_coarse, model_fine, rays_o, rays_d, args, perturb=True):
         rays_d[:, None, :].expand(N, n_coarse, 3).reshape(N * n_coarse, 3),
     ).reshape(N, n_coarse, 4)
 
-    rgb_coarse, weights_c = volume_render(raw_c[..., :3], raw_c[..., 3], z_c)
+    rgb_coarse, weights_c = volume_render(raw_c[..., :3], raw_c[..., 3], z_c, noise_std)
 
     # ── Importance sampling for fine points ──────────────────────────────────
-    # Build PDF from interior weights (trim boundaries) over midpoints of z_c
     z_mids = 0.5 * (z_c[:, :-1] + z_c[:, 1:])                        # [N, n_coarse-1]
     z_f    = sample_pdf(z_mids, weights_c[:, 1:-1], n_fine, perturb)  # [N, n_fine]
 
@@ -135,7 +139,7 @@ def render(model_coarse, model_fine, rays_o, rays_d, args, perturb=True):
         rays_d[:, None, :].expand(N, n_all, 3).reshape(N * n_all, 3),
     ).reshape(N, n_all, 4)
 
-    rgb_fine, _ = volume_render(raw_f[..., :3], raw_f[..., 3], z_all)
+    rgb_fine, _ = volume_render(raw_f[..., :3], raw_f[..., 3], z_all, noise_std)
 
     return rgb_coarse, rgb_fine
 
@@ -151,6 +155,17 @@ def train(images, poses, camera_info, args):
         optimizer, lr_lambda=lambda i: 0.1 ** (i / args.max_iters)
     )
 
+    start_iter = 0
+    if args.resume and os.path.isfile(args.resume):
+        print(f"Resuming from {args.resume}")
+        ckpt = torch.load(args.resume, map_location=device)
+        model_coarse.load_state_dict(ckpt['model_coarse_state_dict'])
+        model_fine.load_state_dict(ckpt['model_fine_state_dict'])
+        optimizer.load_state_dict(ckpt['optimizer_state_dict'])
+        scheduler.load_state_dict(ckpt['scheduler_state_dict'])
+        start_iter = ckpt['iter'] + 1
+        print(f"  Resumed at iteration {start_iter}")
+
     val_images, val_poses, _ = load_blender_data(args.data_path, 'val')
 
     writer = SummaryWriter(log_dir=args.logs_path)
@@ -159,7 +174,7 @@ def train(images, poses, camera_info, args):
     train_losses = []
     val_losses   = []
 
-    for iter in tqdm(range(args.max_iters), desc='Iteration', position=0):
+    for iter in tqdm(range(start_iter, args.max_iters), desc='Iteration', position=0):
         model_coarse.train()
         model_fine.train()
 
@@ -304,11 +319,13 @@ def configParser():
     parser.add_argument('--n_rays_batch',     default=32*32*4, type=int,                 help="rays per batch (paper: 4096)")
     parser.add_argument('--n_coarse',         default=64,     type=int,                  help="coarse samples per ray (paper: Nc=64)")
     parser.add_argument('--n_fine',           default=128,    type=int,                  help="fine samples per ray (paper: Nf=128)")
+    parser.add_argument('--noise_std',        default=1.0,    type=float,                help="sigma noise std during training (0 = disabled)")
     parser.add_argument('--near',             default=2.0,    type=float,                help="near bound")
     parser.add_argument('--far',              default=6.0,    type=float,                help="far bound")
     parser.add_argument('--max_iters',        default=100000, type=int,                  help="training iterations (paper: 100-300k)")
     parser.add_argument('--logs_path',        default="./logs/",                         help="tensorboard logs path")
-    parser.add_argument('--checkpoint_path',  default="./Phase2/checkpoints/model.ckpt", help="checkpoint to load for test")
+    parser.add_argument('--checkpoint_path',  default="./Phase2/checkpoints/model.ckpt",     help="checkpoint to load for test")
+    parser.add_argument('--resume',           default="",                                      help="path to checkpoint to resume training from")
     parser.add_argument('--load_checkpoint',  default=True,   type=bool,                 help="load checkpoint")
     parser.add_argument('--save_ckpt_iter',   default=1000,   type=int,                  help="checkpoint save interval")
     parser.add_argument('--images_path',      default="./Phase2/rendered_output/",       help="rendered image output folder")
