@@ -16,4 +16,4 @@
 #SBATCH -t 9:00:00
 #SBATCH -A cs595
 
-python3 Phase2/Wrapper.py --mode test
+python3 Phase2/Wrapper.py --mode test --checkpoint_path model.ckpt
