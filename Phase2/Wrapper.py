@@ -60,13 +60,13 @@ def generateBatch(images, poses, camera_info, args):
     i = i.reshape(-1)
     j = j.reshape(-1)
 
-    idx = torch.randint(0, rays_o.shape[0], (args.n_rays_batch,))
+    idx = torch.randint(0, rays_o.shape[0], (args.n_rays_batch,), device=device)
     rays_o_batch = rays_o[idx]
     rays_d_batch = rays_d[idx]
-    i_batch = i[idx]
-    j_batch = j[idx]
+    i_batch = i[idx].cpu()
+    j_batch = j[idx].cpu()
 
-    gt = torch.from_numpy(images).to(device)[idx // (H*W), i_batch, j_batch, :3]
+    gt = torch.from_numpy(images[idx.cpu() //(H*W), i_batch, j_batch, :3]).float().to(device)
 
     
     return rays_o_batch, rays_d_batch, gt
@@ -141,7 +141,7 @@ def train(images, poses, camera_info, args):
         loss_this_iteration.backward()
         optimizer.step()
         losses.append(loss_this_iteration.item())
-        if iter % args.save_ckpt_iter == 0:
+        if iter % 1000 == 0:
             torch.save({
                 'model_state_dict': model.state_dict(),
                 'optimizer_state_dict': optimizer.state_dict(),
@@ -159,25 +159,10 @@ def train(images, poses, camera_info, args):
     plt.savefig("training_loss.png", dpi=200)
     plt.close()
 
+
+
 def test(images, poses, camera_info, args):
-    model = NeRFmodel(args.n_pos_freq, args.n_dirc_freq)
-    model.load_state_dict(torch.load(args.checkpoint_path, map_location=device))
-    model.to(device)
-    model.eval()
-
-    H, W, F = camera_info
-    
-    rays_o, rays_d = get_rays(H, W, F, torch.from_numpy(poses[0]).to(device))
-    rays_o = rays_o.reshape(-1, 3)
-    rays_d = rays_d.reshape(-1, 3)
-
-    image = render(model, rays_o, rays_d, args)
-    image = torch.clamp(image, 0.0, 1.0)
-    image_np = (image.detach().numpy() * 255).astype(np.uint8)
-    image_np = image_np.reshape(H, W, 3)
-
-    imageio.imwrite("render.png", image_np)
-
+    return
 
 def main(args):
     # load data
@@ -200,12 +185,12 @@ def configParser():
     parser.add_argument('--n_pos_freq',default=10,help="number of positional encoding frequencies for position")
     parser.add_argument('--n_dirc_freq',default=4,help="number of positional encoding frequencies for viewing direction")
     parser.add_argument('--n_rays_batch',default=32*32*4,help="number of rays per batch")
-    parser.add_argument('--n_sample',default=64,type=int,help="number of sample per ray")
+    parser.add_argument('--n_sample',default=64,help="number of sample per ray")
     parser.add_argument('--near',default=2.0,type=float,help="near bound for ray sampling")
     parser.add_argument('--far',default=6.0,type=float,help="far bound for ray sampling")
     parser.add_argument('--max_iters',default=10000,type=int,help="number of max iterations for training")
     parser.add_argument('--logs_path',default="./logs/",help="logs path")
-    parser.add_argument('--checkpoint_path',default="./Phase2/model.ckpt",help="checkpoint path")
+    parser.add_argument('--checkpoint_path',default="./Phase2/example_checkpoint/",help="checkpoints path")
     parser.add_argument('--load_checkpoint',default=True,help="whether to load checkpoint or not")
     parser.add_argument('--save_ckpt_iter',default=1000,help="num of iteration to save checkpoint")
     parser.add_argument('--images_path', default="./image/",help="folder to store images")
