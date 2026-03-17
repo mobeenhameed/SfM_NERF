@@ -162,7 +162,47 @@ def train(images, poses, camera_info, args):
 
 
 def test(images, poses, camera_info, args):
-    return
+    H, W, F = camera_info
+
+    model = NeRFmodel(args.n_pos_freq, args.n_dirc_freq).to(device)
+    ckpt = torch.load(args.checkpoint_path, map_location=device)
+    if isinstance(ckpt, dict) and 'model_state_dict' in ckpt:
+        model.load_state_dict(ckpt['model_state_dict'])
+    else:
+        model.load_state_dict(ckpt)
+    model.eval()
+
+    os.makedirs(args.images_path, exist_ok=True)
+
+    psnrs = []
+    chunk = 1024
+
+    with torch.no_grad():
+        for img_idx in tqdm(range(len(poses)), desc="Rendering test images"):
+            pose = torch.from_numpy(poses[img_idx]).float().to(device)
+
+            rays_o, rays_d = get_rays(H, W, F, pose)   # [H, W, 3]
+            rays_o = rays_o.reshape(-1, 3)
+            rays_d = rays_d.reshape(-1, 3)
+
+            rgb_chunks = []
+            for i in range(0, rays_o.shape[0], chunk):
+                rgb_chunk = render(model, rays_o[i:i+chunk], rays_d[i:i+chunk], args)
+                rgb_chunks.append(rgb_chunk)
+
+            rgb = torch.cat(rgb_chunks, dim=0).reshape(H, W, 3)   # [H, W, 3]
+            rgb_np = (rgb.clamp(0, 1).cpu().numpy() * 255).astype(np.uint8)
+
+            imageio.imwrite(os.path.join(args.images_path, f"render_{img_idx:03d}.png"), rgb_np)
+
+            # PSNR against ground-truth RGB (strip alpha channel)
+            gt_rgb = images[img_idx, :, :, :3]   # [H, W, 3]  float32 in [0,1]
+            mse = np.mean((rgb.cpu().numpy() - gt_rgb) ** 2)
+            psnr = -10.0 * np.log10(mse + 1e-10)
+            psnrs.append(psnr)
+            tqdm.write(f"  img {img_idx:03d}  PSNR = {psnr:.2f} dB")
+
+    print(f"\nMean PSNR over {len(psnrs)} test images: {np.mean(psnrs):.2f} dB")
 
 def main(args):
     # load data
@@ -190,7 +230,7 @@ def configParser():
     parser.add_argument('--far',default=6.0,type=float,help="far bound for ray sampling")
     parser.add_argument('--max_iters',default=10000,type=int,help="number of max iterations for training")
     parser.add_argument('--logs_path',default="./logs/",help="logs path")
-    parser.add_argument('--checkpoint_path',default="./Phase2/example_checkpoint/",help="checkpoints path")
+    parser.add_argument('--checkpoint_path',default="./Phase2/checkpoints/model.ckpt",help="path to checkpoint file")
     parser.add_argument('--load_checkpoint',default=True,help="whether to load checkpoint or not")
     parser.add_argument('--save_ckpt_iter',default=1000,help="num of iteration to save checkpoint")
     parser.add_argument('--images_path', default="./image/",help="folder to store images")
