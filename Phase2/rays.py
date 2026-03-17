@@ -1,4 +1,5 @@
 import torch
+import numpy as np
 
 
 def get_rays(H, W, focal, c2w):
@@ -128,3 +129,55 @@ def sample_points_along_rays(rays_o, rays_d, near, far, n_samples, perturb=True)
     # pts: [..., n_samples, 3]
 
     return pts, z
+
+
+def sample_pdf(z_mids, weights, n_fine, perturb=True):
+    """
+    Hierarchical (importance) sampling from the coarse network weight distribution.
+
+    The coarse pass produces Nc weights w_0..w_{Nc-1}.  We trim the two boundary
+    weights (which can be noisy) and build a piecewise-constant PDF over the
+    Nc-1 midpoints between consecutive coarse samples.
+
+    Args:
+        z_mids  (torch.Tensor): [N, Nc-1]  midpoints between coarse z-samples
+        weights (torch.Tensor): [N, Nc-2]  interior coarse weights  (w[1:-1])
+        n_fine  (int):          number of fine samples to draw per ray
+        perturb (bool):         stochastic (True) or deterministic (False)
+
+    Returns:
+        z_fine (torch.Tensor): [N, n_fine]  new fine sample depths (detached)
+    """
+    N = z_mids.shape[0]
+
+    # Build normalised PDF and CDF over the Nc-1 midpoints
+    w = weights.detach() + 1e-5                        # [N, Nc-2], prevent div-by-zero
+    pdf = w / w.sum(dim=-1, keepdim=True)              # [N, Nc-2]
+    cdf = torch.cumsum(pdf, dim=-1)                    # [N, Nc-2]
+    cdf = torch.cat([torch.zeros_like(cdf[:, :1]), cdf], dim=-1)  # [N, Nc-1]
+
+    # Draw uniform samples u in [0, 1)
+    if perturb:
+        u = torch.rand(N, n_fine, device=z_mids.device)
+    else:
+        u = torch.linspace(0.0, 1.0 - 1e-5, n_fine, device=z_mids.device)
+        u = u.unsqueeze(0).expand(N, -1)
+    u = u.contiguous()
+
+    # Invert CDF: find which bin each u falls in
+    inds = torch.searchsorted(cdf.detach(), u, right=True)   # [N, n_fine]
+    lo = (inds - 1).clamp(0, cdf.shape[-1] - 1)
+    hi = inds.clamp(0, cdf.shape[-1] - 1)
+
+    # Gather CDF and bin-position values at lo/hi
+    cdf_lo  = torch.gather(cdf,    1, lo)
+    cdf_hi  = torch.gather(cdf,    1, hi)
+    bins_lo = torch.gather(z_mids, 1, lo)
+    bins_hi = torch.gather(z_mids, 1, hi)
+
+    # Linear interpolation within the bin
+    denom  = (cdf_hi - cdf_lo).clamp(min=1e-5)
+    t      = (u - cdf_lo) / denom
+    z_fine = (bins_lo + t * (bins_hi - bins_lo)).detach()
+
+    return z_fine
