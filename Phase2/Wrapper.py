@@ -17,6 +17,16 @@ from rays import *
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 np.random.seed(0)
 
+def build_nerf_model(args):
+    """
+    Build NeRF model with compatibility for older constructor signatures.
+    """
+    try:
+        return NeRFmodel(args.n_pos_freq, args.n_dirc_freq, args.include_input_in_pe).to(device)
+    except TypeError:
+        # Backward compatibility: older NeRFmodel accepted only two args.
+        return NeRFmodel(args.n_pos_freq, args.n_dirc_freq).to(device)
+
 def loadDataset(data_path, mode):
     """
     Input:
@@ -54,10 +64,10 @@ def generateBatch(images, poses, camera_info, args):
     Outputs:
         A set of rays
     """
-    H, W, F = camera_info
+    H, W, focal = camera_info
     poses = torch.from_numpy(poses).to(device)
     
-    rays_o, rays_d, i, j = get_rays_batch(H, W, F, poses)
+    rays_o, rays_d, i, j = get_rays_batch(H, W, focal, poses)
     rays_o = rays_o.reshape(-1, 3)
     rays_d = rays_d.reshape(-1, 3)
     i = i.reshape(-1)
@@ -161,8 +171,8 @@ def render(model_coarse, model_fine, rays_o, rays_d, args, perturb=True):
 
 
 def train(images, poses, camera_info, args):
-    model_coarse = NeRFmodel(args.n_pos_freq, args.n_dirc_freq, args.include_input_in_pe).to(device)
-    model_fine   = NeRFmodel(args.n_pos_freq, args.n_dirc_freq, args.include_input_in_pe).to(device)
+    model_coarse = build_nerf_model(args)
+    model_fine   = build_nerf_model(args)
 
     # Paper: Adam with β1=0.9, β2=0.999, ε=1e-7; LR 5e-4 → 5e-5 (exponential decay)
     params    = list(model_coarse.parameters()) + list(model_fine.parameters())
@@ -196,9 +206,9 @@ def train(images, poses, camera_info, args):
     stopped_early = False
 
     def evaluate_val_image():
-        H, W, F = camera_info
+        H, W, focal = camera_info
         pose = torch.from_numpy(val_poses[val_img_idx]).float().to(device)
-        rays_o, rays_d = get_rays(H, W, F, pose)
+        rays_o, rays_d = get_rays(H, W, focal, pose)
         rays_o = rays_o.reshape(-1, 3)
         rays_d = rays_d.reshape(-1, 3)
 
@@ -311,10 +321,10 @@ def train(images, poses, camera_info, args):
 
 
 def test(images, poses, camera_info, args):
-    H, W, F = camera_info
+    H, W, focal = camera_info
 
-    model_coarse = NeRFmodel(args.n_pos_freq, args.n_dirc_freq, args.include_input_in_pe).to(device)
-    model_fine   = NeRFmodel(args.n_pos_freq, args.n_dirc_freq, args.include_input_in_pe).to(device)
+    model_coarse = build_nerf_model(args)
+    model_fine   = build_nerf_model(args)
 
     ckpt = torch.load(args.checkpoint_path, map_location=device)
     if isinstance(ckpt, dict) and 'model_fine_state_dict' in ckpt:
@@ -339,7 +349,7 @@ def test(images, poses, camera_info, args):
     with torch.no_grad():
         for img_idx in tqdm(range(len(poses)), desc="Rendering test images"):
             pose   = torch.from_numpy(poses[img_idx]).float().to(device)
-            rays_o, rays_d = get_rays(H, W, F, pose)
+            rays_o, rays_d = get_rays(H, W, focal, pose)
             rays_o = rays_o.reshape(-1, 3)
             rays_d = rays_d.reshape(-1, 3)
 
