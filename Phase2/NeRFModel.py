@@ -5,16 +5,18 @@ import numpy as np
 
 
 class NeRFmodel(nn.Module):
-    def __init__(self, embed_pos_L, embed_direction_L):
+    def __init__(self, embed_pos_L, embed_direction_L, include_input_in_pe=True):
         super(NeRFmodel, self).__init__()
         self.embed_pos_L = embed_pos_L
         self.embed_direction_L = embed_direction_L
+        self.include_input_in_pe = include_input_in_pe
 
         #############################
         # network initialization
         #############################
-        pos_enc_dim  = 3 * 2 * embed_pos_L       # 60 for L=10
-        dir_enc_dim  = 3 * 2 * embed_direction_L  # 24 for L=4
+        base_dim = 3 if include_input_in_pe else 0
+        pos_enc_dim  = base_dim + 3 * 2 * embed_pos_L        # 63 for L=10 with identity term
+        dir_enc_dim  = base_dim + 3 * 2 * embed_direction_L  # 27 for L=4 with identity term
 
         self.fc1 = nn.Linear(pos_enc_dim, 256)
         self.fc2 = nn.Linear(256, 256)
@@ -34,7 +36,7 @@ class NeRFmodel(nn.Module):
         #############################
         # Implement position encoding here
         #############################
-        y = []
+        y = [x] if self.include_input_in_pe else []
         for i in range(L):
             y.append(torch.sin((2**i)*torch.pi*x))
             y.append(torch.cos((2**i)*torch.pi*x))

@@ -7,6 +7,7 @@ import imageio
 import torch
 import matplotlib.pyplot as plt
 import os
+import numpy as np
 from torch.nn import functional as F
 
 from NeRFModel import *
@@ -28,6 +29,19 @@ def loadDataset(data_path, mode):
     """
     images, pose, camera_info = load_blender_data(data_path, mode)
     return images, pose, camera_info
+
+
+def composite_rgb(img_rgba, white_bkgd=True):
+    """
+    Composite RGBA onto a background; pass RGB through unchanged.
+    """
+    if img_rgba.shape[-1] == 3:
+        return img_rgba
+
+    rgb = img_rgba[..., :3]
+    alpha = img_rgba[..., 3:4]
+    bg = 1.0 if white_bkgd else 0.0
+    return rgb * alpha + (1.0 - alpha) * bg
 
 
 def generateBatch(images, poses, camera_info, args):
@@ -55,7 +69,9 @@ def generateBatch(images, poses, camera_info, args):
     i_batch = i[idx].cpu()
     j_batch = j[idx].cpu()
 
-    gt = torch.from_numpy(images[idx.cpu() //(H*W), i_batch, j_batch, :3]).float().to(device)
+    gt_pixels = images[idx.cpu() // (H * W), i_batch, j_batch]
+    gt_rgb = composite_rgb(gt_pixels, white_bkgd=args.white_bkgd)
+    gt = torch.from_numpy(gt_rgb).float().to(device)
 
     
     return rays_o_batch, rays_d_batch, gt
@@ -145,8 +161,8 @@ def render(model_coarse, model_fine, rays_o, rays_d, args, perturb=True):
 
 
 def train(images, poses, camera_info, args):
-    model_coarse = NeRFmodel(args.n_pos_freq, args.n_dirc_freq).to(device)
-    model_fine   = NeRFmodel(args.n_pos_freq, args.n_dirc_freq).to(device)
+    model_coarse = NeRFmodel(args.n_pos_freq, args.n_dirc_freq, args.include_input_in_pe).to(device)
+    model_fine   = NeRFmodel(args.n_pos_freq, args.n_dirc_freq, args.include_input_in_pe).to(device)
 
     # Paper: Adam with β1=0.9, β2=0.999, ε=1e-7; LR 5e-4 → 5e-5 (exponential decay)
     params    = list(model_coarse.parameters()) + list(model_fine.parameters())
@@ -167,12 +183,38 @@ def train(images, poses, camera_info, args):
         print(f"  Resumed at iteration {start_iter}")
 
     val_images, val_poses, _ = load_blender_data(args.data_path, 'val')
+    val_img_idx = int(np.clip(args.val_image_idx, 0, len(val_poses) - 1))
 
     writer = SummaryWriter(log_dir=args.logs_path)
     os.makedirs(args.save_dir, exist_ok=True)
 
     train_losses = []
     val_losses   = []
+    best_val = float('inf')
+    best_iter = -1
+    no_improve_evals = 0
+    stopped_early = False
+
+    def evaluate_val_image():
+        H, W, F = camera_info
+        pose = torch.from_numpy(val_poses[val_img_idx]).float().to(device)
+        rays_o, rays_d = get_rays(H, W, F, pose)
+        rays_o = rays_o.reshape(-1, 3)
+        rays_d = rays_d.reshape(-1, 3)
+
+        rgb_chunks = []
+        for i in range(0, rays_o.shape[0], args.eval_chunk):
+            _, rgb_f = render(
+                model_coarse, model_fine,
+                rays_o[i:i+args.eval_chunk], rays_d[i:i+args.eval_chunk],
+                args, perturb=False,
+            )
+            rgb_chunks.append(rgb_f)
+
+        pred = torch.cat(rgb_chunks, dim=0).reshape(H, W, 3)
+        gt_rgb = composite_rgb(val_images[val_img_idx], white_bkgd=args.white_bkgd)
+        gt = torch.from_numpy(gt_rgb).float().to(device)
+        return F.mse_loss(pred, gt).item()
 
     for iter in tqdm(range(start_iter, args.max_iters), desc='Iteration', position=0):
         model_coarse.train()
@@ -200,9 +242,7 @@ def train(images, poses, camera_info, args):
             model_coarse.eval()
             model_fine.eval()
             with torch.no_grad():
-                vp, vd, vgt   = generateBatch(val_images, val_poses, camera_info, args)
-                _, val_rgb    = render(model_coarse, model_fine, vp, vd, args, perturb=False)
-                val_loss_val  = F.mse_loss(val_rgb, vgt).item()
+                val_loss_val = evaluate_val_image()
             val_losses.append((iter, val_loss_val))
             writer.add_scalar('Loss/val', val_loss_val, iter)
             tqdm.write(f"  iter {iter:6d}  train={total_loss.item():.4f}  val={val_loss_val:.4f}  lr={scheduler.get_last_lr()[0]:.2e}")
@@ -215,11 +255,40 @@ def train(images, poses, camera_info, args):
                 'iter': iter,
             }, os.path.join(args.save_dir, f'ckpt_{iter}.ckpt'))
 
+            if val_loss_val < best_val:
+                best_val = val_loss_val
+                best_iter = iter
+                no_improve_evals = 0
+                torch.save({
+                    'model_coarse_state_dict': model_coarse.state_dict(),
+                    'model_fine_state_dict':   model_fine.state_dict(),
+                    'optimizer_state_dict':    optimizer.state_dict(),
+                    'scheduler_state_dict':    scheduler.state_dict(),
+                    'iter': iter,
+                    'best_val_loss': best_val,
+                    'val_image_idx': val_img_idx,
+                }, os.path.join(args.save_dir, "best_val.ckpt"))
+                tqdm.write(f"    new best val={best_val:.4f} at iter={best_iter}")
+            else:
+                no_improve_evals += 1
+
+            if args.early_stop_patience > 0 and no_improve_evals >= args.early_stop_patience:
+                stopped_early = True
+                tqdm.write(
+                    f"==== Early stopping at iter {iter} "
+                    f"(best val={best_val:.4f} at iter {best_iter}) ===="
+                )
+                break
+
     writer.close()
     torch.save({
         'model_coarse_state_dict': model_coarse.state_dict(),
         'model_fine_state_dict':   model_fine.state_dict(),
     }, os.path.join(args.save_dir, "model.ckpt"))
+    if best_iter >= 0:
+        print(f"Best val checkpoint: {os.path.join(args.save_dir, 'best_val.ckpt')}  (iter={best_iter}, val={best_val:.4f})")
+    if stopped_early:
+        print("Training stopped early based on validation patience.")
 
     fig, axes = plt.subplots(1, 2, figsize=(14, 5))
     axes[0].plot(train_losses)
@@ -244,8 +313,8 @@ def train(images, poses, camera_info, args):
 def test(images, poses, camera_info, args):
     H, W, F = camera_info
 
-    model_coarse = NeRFmodel(args.n_pos_freq, args.n_dirc_freq).to(device)
-    model_fine   = NeRFmodel(args.n_pos_freq, args.n_dirc_freq).to(device)
+    model_coarse = NeRFmodel(args.n_pos_freq, args.n_dirc_freq, args.include_input_in_pe).to(device)
+    model_fine   = NeRFmodel(args.n_pos_freq, args.n_dirc_freq, args.include_input_in_pe).to(device)
 
     ckpt = torch.load(args.checkpoint_path, map_location=device)
     if isinstance(ckpt, dict) and 'model_fine_state_dict' in ckpt:
@@ -265,7 +334,7 @@ def test(images, poses, camera_info, args):
     os.makedirs(args.images_path, exist_ok=True)
 
     psnrs = []
-    chunk = 1024
+    chunk = args.eval_chunk
 
     with torch.no_grad():
         for img_idx in tqdm(range(len(poses)), desc="Rendering test images"):
@@ -287,7 +356,7 @@ def test(images, poses, camera_info, args):
             rgb_np = (rgb.clamp(0, 1).cpu().numpy() * 255).astype(np.uint8)
             imageio.imwrite(os.path.join(args.images_path, f"render_{img_idx:03d}.png"), rgb_np)
 
-            gt_rgb = images[img_idx, :, :, :3]
+            gt_rgb = composite_rgb(images[img_idx], white_bkgd=args.white_bkgd)
             mse    = np.mean((rgb.cpu().numpy() - gt_rgb) ** 2)
             psnr   = -10.0 * np.log10(mse + 1e-10)
             psnrs.append(psnr)
@@ -297,14 +366,15 @@ def test(images, poses, camera_info, args):
 
 
 def main(args):
-    print("Loading data...")
-    images, poses, camera_info = loadDataset(args.data_path, args.mode)
-
     if args.mode == 'train':
+        print("Loading train data...")
+        images, poses, camera_info = loadDataset(args.data_path, 'train')
         print("Start training")
         train(images, poses, camera_info, args)
     elif args.mode == 'test':
-        print("Start testing")
+        print(f"Loading {args.eval_split} data...")
+        images, poses, camera_info = loadDataset(args.data_path, args.eval_split)
+        print(f"Start testing on {args.eval_split} split")
         args.load_checkpoint = True
         test(images, poses, camera_info, args)
 
@@ -312,14 +382,15 @@ def main(args):
 def configParser():
     parser = argparse.ArgumentParser()
     parser.add_argument('--data_path',        default="./Phase2/Data/lego/",             help="dataset path")
-    parser.add_argument('--mode',             default='train',                            help="train/test/val")
+    parser.add_argument('--mode',             default='train',                            choices=['train', 'test'], help="run mode: train or test")
+    parser.add_argument('--eval_split',       default='test',                             choices=['train', 'val', 'test'], help="dataset split to render/evaluate when mode=test")
     parser.add_argument('--lrate',            default=5e-4,   type=float,                help="initial learning rate")
     parser.add_argument('--n_pos_freq',       default=10,     type=int,                  help="positional encoding frequencies for position (L=10)")
     parser.add_argument('--n_dirc_freq',      default=4,      type=int,                  help="positional encoding frequencies for direction (L=4)")
     parser.add_argument('--n_rays_batch',     default=32*32*4, type=int,                 help="rays per batch (paper: 4096)")
     parser.add_argument('--n_coarse',         default=64,     type=int,                  help="coarse samples per ray (paper: Nc=64)")
     parser.add_argument('--n_fine',           default=128,    type=int,                  help="fine samples per ray (paper: Nf=128)")
-    parser.add_argument('--noise_std',        default=1.0,    type=float,                help="sigma noise std during training (0 = disabled)")
+    parser.add_argument('--noise_std',        default=0.0,    type=float,                help="sigma noise std during training (use >0 mostly for real forward-facing scenes)")
     parser.add_argument('--near',             default=2.0,    type=float,                help="near bound")
     parser.add_argument('--far',              default=6.0,    type=float,                help="far bound")
     parser.add_argument('--max_iters',        default=100000, type=int,                  help="training iterations (paper: 100-300k)")
@@ -330,6 +401,15 @@ def configParser():
     parser.add_argument('--save_ckpt_iter',   default=1000,   type=int,                  help="checkpoint save interval")
     parser.add_argument('--images_path',      default="./Phase2/rendered_output/",       help="rendered image output folder")
     parser.add_argument('--save_dir',         default="./Phase2/checkpoints/",           help="checkpoint save folder")
+    parser.add_argument('--eval_chunk',       default=2048,   type=int,                  help="ray chunk size for full-image validation/testing")
+    parser.add_argument('--val_image_idx',    default=0,      type=int,                  help="fixed validation image index for deterministic validation")
+    parser.add_argument('--early_stop_patience', default=20,  type=int,                  help="number of validation evals without improvement before early stop (0 disables)")
+    parser.add_argument('--include_input_in_pe', dest='include_input_in_pe', action='store_true', help="include identity term in positional encoding")
+    parser.add_argument('--no_input_in_pe',   dest='include_input_in_pe', action='store_false', help="disable identity term in positional encoding (legacy compatibility)")
+    parser.set_defaults(include_input_in_pe=True)
+    parser.add_argument('--white_bkgd',       dest='white_bkgd', action='store_true',    help="composite RGBA data onto white background")
+    parser.add_argument('--black_bkgd',       dest='white_bkgd', action='store_false',   help="composite RGBA data onto black background")
+    parser.set_defaults(white_bkgd=True)
     return parser
 
 
