@@ -5,8 +5,8 @@
 #SBATCH --mail-type=ALL
 
 #SBATCH -J train_nerf
-#SBATCH --output=slurm_outputs/test.out
-#SBATCH --error=slurm_outputs/test.err
+#SBATCH --output=/home/mhameed/Phase2/nerf_test_%j.log
+#SBATCH --error=/home/mhameed/Phase2/nerf_test_%j.err
 
 #SBATCH -N 1
 #SBATCH -n 4
