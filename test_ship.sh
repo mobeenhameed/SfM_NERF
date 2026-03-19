@@ -16,4 +16,4 @@
 #SBATCH -t 9:00:00
 #SBATCH -A cs595
 
-python3 Phase2/Wrapper.py --mode test --checkpoint_path ./Phase2/checkpoint_new_sigma/ship/model.ckpt --images_path ./Phase2/rendered_output/ship  --n_rays_batch 4096
+python3 Phase2/Wrapper.py --mode test --checkpoint_path ./Phase2/checkpoint_newest/model.ckpt --images_path ./Phase2/rendered_output/ship  --n_rays_batch 4096
