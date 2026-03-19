@@ -87,7 +87,7 @@ def generateBatch(images, poses, camera_info, args):
     return rays_o_batch, rays_d_batch, gt
 
 
-def volume_render(rgb_raw, sigma_raw, z_vals, noise_std=0.0):
+def volume_render(rgb_raw, sigma_raw, z_vals, noise_std=0.0, white_bkgd=False):
     """
     Alpha compositing along rays (Eq. 3 from the NeRF paper).
 
@@ -96,6 +96,7 @@ def volume_render(rgb_raw, sigma_raw, z_vals, noise_std=0.0):
         sigma_raw:  [N, S]     per-sample raw density (unbounded)
         z_vals:     [N, S]     sample depths
         noise_std:  float      std of noise added to sigma during training (0 at inference)
+        white_bkgd: bool       composite unoccupied ray remainder onto white (True) or black (False)
 
     Returns:
         rgb_map: [N, 3]   composited colour per ray
@@ -115,6 +116,13 @@ def volume_render(rgb_raw, sigma_raw, z_vals, noise_std=0.0):
     weights = T * alpha                                                            # [N, S]
 
     rgb_map = (weights.unsqueeze(-1) * rgb_raw).sum(dim=1)                        # [N, 3]
+
+    # Add background contribution: rays that exit the volume without hitting anything
+    # contribute the background colour weighted by the remaining transmittance.
+    if white_bkgd:
+        acc = weights.sum(dim=-1, keepdim=True)   # [N, 1]  accumulated opacity
+        rgb_map = rgb_map + (1.0 - acc)           # white background = 1.0
+
     return rgb_map, weights
 
 
@@ -147,7 +155,7 @@ def render(model_coarse, model_fine, rays_o, rays_d, args, perturb=True):
         rays_d[:, None, :].expand(N, n_coarse, 3).reshape(N * n_coarse, 3),
     ).reshape(N, n_coarse, 4)
 
-    rgb_coarse, weights_c = volume_render(raw_c[..., :3], raw_c[..., 3], z_c, noise_std)
+    rgb_coarse, weights_c = volume_render(raw_c[..., :3], raw_c[..., 3], z_c, noise_std, args.white_bkgd)
 
     # ── Importance sampling for fine points ──────────────────────────────────
     z_mids = 0.5 * (z_c[:, :-1] + z_c[:, 1:])                        # [N, n_coarse-1]
@@ -165,7 +173,7 @@ def render(model_coarse, model_fine, rays_o, rays_d, args, perturb=True):
         rays_d[:, None, :].expand(N, n_all, 3).reshape(N * n_all, 3),
     ).reshape(N, n_all, 4)
 
-    rgb_fine, _ = volume_render(raw_f[..., :3], raw_f[..., 3], z_all, noise_std)
+    rgb_fine, _ = volume_render(raw_f[..., :3], raw_f[..., 3], z_all, noise_std, args.white_bkgd)
 
     return rgb_coarse, rgb_fine
 
