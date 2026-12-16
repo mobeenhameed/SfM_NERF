@@ -64,7 +64,8 @@ def pnp_ransac(
 
         x_proj = _project_points(X_world, C_candidate, R_candidate, K)
         errors = np.linalg.norm(x_proj - x_image, axis=1)
-        inlier_mask = errors < threshold
+        depth = (X_world - C_candidate.ravel()) @ R_candidate[2]
+        inlier_mask = (errors < threshold) & (depth > 0)
         inlier_count = int(np.sum(inlier_mask))
         mean_error = float(np.mean(errors[inlier_mask])) if inlier_count > 0 else np.inf
 
@@ -81,7 +82,13 @@ def pnp_ransac(
 
     if best_count >= 6:
         try:
-            best_C, best_R = linear_pnp(X_world[best_mask], x_image[best_mask], K)
+            fitted_C, fitted_R = linear_pnp(X_world[best_mask], x_image[best_mask], K)
+            errors = np.linalg.norm(_project_points(X_world, fitted_C, fitted_R, K) - x_image, axis=1)
+            depth = (X_world - fitted_C.ravel()) @ fitted_R[2]
+            fitted_mask = (errors < threshold) & (depth > 0)
+            fitted_count = np.count_nonzero(fitted_mask)
+            if fitted_count > best_count or (fitted_count == best_count and errors[fitted_mask].mean() < best_mean_error):
+                best_C, best_R, best_mask = fitted_C, fitted_R, fitted_mask
         except (np.linalg.LinAlgError, ValueError):
             pass
     else:

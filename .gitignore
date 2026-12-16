@@ -5,3 +5,8 @@
 *.ckpt
 *.zip
 slurm_outputs
+
+/results/
+/metrics.json
+/reconstruction.npz
+/Phase1/Data/IntermediateOutputImages/tests/
